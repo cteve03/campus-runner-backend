@@ -1,0 +1,72 @@
+{
+  "capturedAt": "2026-12-22T16:55:56.490Z",
+  "command": "npm start (PORT=3055)",
+  "health": {
+    "status": 200,
+    "body": {
+      "code": 0,
+      "message": "ok",
+      "data": {
+        "status": "ok",
+        "db": "connected",
+        "name": "chengfeng-runner-api",
+        "version": "1.0.0",
+        "time": "2026-12-22T16:55:56.433Z",
+        "contracts": {
+          "types": [
+            "PARCEL",
+            "BUY",
+            "DELIVER",
+            "OTHER"
+          ],
+          "statuses": [
+            "PENDING",
+            "ONGOING",
+            "COMPLETED",
+            "CANCELLED"
+          ],
+          "roles": [
+            "USER",
+            "RUNNER",
+            "ADMIN"
+          ]
+        }
+      }
+    }
+  },
+  "login": {
+    "status": 200,
+    "tokenIssued": true,
+    "user": {
+      "id": "u_chen",
+      "nickname": "陈夏新",
+      "studentNo": "116902024005",
+      "college": "计算机科学与技术",
+      "avatarEmoji": "🧑‍💻",
+      "role": "USER"
+    },
+    "summary": {
+      "publishedCount": 4,
+      "acceptedCount": 0,
+      "completedCount": 1,
+      "publishedPendingCount": 1,
+      "publishedOngoingCount": 1,
+      "acceptedOngoingCount": 0,
+      "pendingHallCount": 4,
+      "unreadCount": 1
+    }
+  },
+  "orders": {
+    "status": 200,
+    "total": 4,
+    "firstStatus": "PENDING"
+  },
+  "adminDenied": {
+    "status": 403,
+    "code": "FORBIDDEN_ROLE"
+  },
+  "h5": {
+    "status": 200,
+    "titlePresent": true
+  }
+}

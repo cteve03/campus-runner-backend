@@ -1,0 +1,143 @@
+{
+  "ok": true,
+  "baseUrl": "http://127.0.0.1:64667",
+  "orderId": "o_929b83e385ec",
+  "orderTitle": "代送物品｜东区菜鸟驿站 → 7 号宿舍楼 302",
+  "checks": [
+    {
+      "name": "H5 从实验五后端自动登录陈夏新",
+      "ok": true
+    },
+    {
+      "name": "首页展示四个需求类型入口",
+      "ok": true
+    },
+    {
+      "name": "注入林小雨 token 后 H5 以林小雨身份进入首页",
+      "ok": true
+    },
+    {
+      "name": "POST /api/uploads 返回 200",
+      "ok": true
+    },
+    {
+      "name": "上传返回可访问的 /uploads 地址",
+      "ok": true
+    },
+    {
+      "name": "POST /api/orders 返回 201",
+      "ok": true
+    },
+    {
+      "name": "H5 详情页展示新订单为待接单",
+      "ok": true
+    },
+    {
+      "name": "真实后端订单已落库且图片为本站路径",
+      "ok": true
+    },
+    {
+      "name": "个人中心可切换身份",
+      "ok": true
+    },
+    {
+      "name": "PATCH /api/auth/role 返回 200",
+      "ok": true
+    },
+    {
+      "name": "切换后 H5 显示跑腿员身份",
+      "ok": true
+    },
+    {
+      "name": "接单大厅展示他人待接单",
+      "ok": true
+    },
+    {
+      "name": "新发布订单出现在跑腿员大厅",
+      "ok": true
+    },
+    {
+      "name": "跑腿员打开新订单详情",
+      "ok": true
+    },
+    {
+      "name": "未接单时联系方式隐藏",
+      "ok": true
+    },
+    {
+      "name": "POST /api/orders/:id/accept 返回 200",
+      "ok": true
+    },
+    {
+      "name": "接单后状态变为进行中",
+      "ok": true
+    },
+    {
+      "name": "接单后对参与方展示联系方式",
+      "ok": true
+    },
+    {
+      "name": "接单后出现标记完成按钮",
+      "ok": true
+    },
+    {
+      "name": "POST /api/orders/:id/complete 返回 200",
+      "ok": true
+    },
+    {
+      "name": "标记完成后状态变为已完成",
+      "ok": true
+    },
+    {
+      "name": "发布者刷新后看到已完成",
+      "ok": true
+    },
+    {
+      "name": "发布者可见评价入口",
+      "ok": true
+    },
+    {
+      "name": "POST /api/orders/:id/review 返回 200",
+      "ok": true
+    },
+    {
+      "name": "评价已写入订单评价区",
+      "ok": true
+    },
+    {
+      "name": "发布者收到接单与完成通知",
+      "ok": true
+    },
+    {
+      "name": "消息中心自动标记为已读",
+      "ok": true
+    },
+    {
+      "name": "林小雨的评价通知已到达跑腿员",
+      "ok": true
+    },
+    {
+      "name": "最终订单状态为 COMPLETED 且有 1 条评价",
+      "ok": true
+    },
+    {
+      "name": "浏览器控制台无脚本错误",
+      "ok": true
+    },
+    {
+      "name": "无未捕获页面异常",
+      "ok": true
+    },
+    {
+      "name": "无失败的网络请求",
+      "ok": true
+    }
+  ],
+  "checkCount": 32,
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failedRequests": [],
+  "startedAt": "2026-12-22T16:54:29.984Z",
+  "finishedAt": "2026-12-22T16:54:56.932Z",
+  "durationMs": 26948
+}

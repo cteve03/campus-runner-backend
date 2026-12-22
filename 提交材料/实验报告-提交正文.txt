@@ -1,0 +1,508 @@
+实验5  校园跑腿小程序（后端）  实验报告
+
+班级：24计科1班
+姓名：陈夏新
+学号：116902024005
+实验名称：5、校园跑腿小程序（后端）
+完成日期：2026年12月23日
+源代码仓库：________________________________（提交前填写 Gitee / GitHub 链接）
+版本标签：v1.0.0
+
+一、实验目的
+
+（1）理解小程序后端的技术选型与部署形态：能说明云开发与独立服务器的适用差异，并结合本课程条件选择可落地、可解释的服务端方案。
+
+（2）掌握从业务需求到数据模型的转化：围绕用户、订单、接单记录、评价和通知设计核心表，明确主键、外键、唯一约束、状态约束和索引。
+
+（3）掌握 RESTful 接口设计：用 URL 标识资源、用 HTTP 方法表达动作、用 JSON 承载数据，统一响应格式与错误码，并实现发布、查询、接单、完成、取消、评价等核心接口。
+
+（4）掌握用户认证与权限控制：理解认证解决“你是谁”、鉴权解决“你能做什么”，实现 JWT 凭证发放、登录态识别、普通用户与跑腿员的权限边界以及管理员统计接口。
+
+（5）培养工程规范意识：落实参数校验、异常统一处理、事务一致性、接口限流、上传安全、接口测试、前后端联调和部署说明，并保留可复现证据。
+
+二、需求分析
+
+2.1 业务背景
+
+校园里的代取快递、代买餐食、代送材料、打印盖章等需求高频且碎片化。实验四已经完成原生小程序前端和一套本地 Mock API；实验五要把“能演示的接口契约”升级为真正可运行、可持久化、可联调的后端服务。
+
+本次业务规则与实验四保持一致：普通用户和跑腿员都可以发布需求；跑腿员在接单大厅接他人待接单订单；接单跑腿员完成后，由发布者对跑腿员评价一次；订单在待接单、进行中、已完成、已取消之间流转。管理员仅用于统计接口，作为可选角色。
+
+2.2 功能需求
+
+F01 登录会话：微信 code 或演示 code 换 JWT，返回当前用户与订单汇总；支持 /auth/me 与 USER/RUNNER 切换。
+
+F02 发布需求：校验类型、取送地点、酬劳、备注、联系方式与图片，初始状态 PENDING。
+
+F03 订单查询：支持 published / accepted / hall 三种范围，状态筛选、关键词搜索、分页；列表不返回联系方式。
+
+F04 权限详情：参与方可见完整信息；待接单详情允许大厅查看但隐藏联系方式；非参与方查看进行中/终态返回 403。
+
+F05 状态流转：接单、完成、取消按状态机校验，非法状态跃迁返回 409；接单写入唯一接单记录，完成回填时间。
+
+F06 评价：已完成订单的发布者可评 1~5 分、最多 200 字，每单一次；跑腿员不能评价发布者，评价不改变订单状态。
+
+F07 图片上传：登录用户上传，字段名 file，单张不超过 5MB，支持 JPG/PNG/GIF/WEBP；魔数识别、随机文件名、归属记录。
+
+F08 消息通知：接单、完成、评价写站内消息；仅本人可见；支持未读数与全部已读。
+
+F09 管理统计：仅 ADMIN 可读用户、订单状态、类型、完成酬劳与消息统计。
+
+F10 工程与安全：统一响应、统一异常、参数校验、限流、安全头、健康检查、请求日志、环境变量和测试证据。
+
+2.3 角色与权限
+
+| 操作 | 普通用户 USER | 跑腿员 RUNNER | 管理员 ADMIN |
+| --- | --- | --- | --- |
+| 发布订单 | 允许 | 允许 | 拒绝 |
+| 查看/待接单详情 | 允许，联系方式隐藏 | 允许，联系方式隐藏 | 允许，联系方式隐藏 |
+| 接单 | 拒绝 | 允许，必须非发布者且订单待接单 | 拒绝 |
+| 标记完成 | 拒绝 | 仅接单者本人 | 拒绝 |
+| 取消 | 仅本人发布的待接单订单 | 仅本人发布的待接单订单 | 拒绝 |
+| 评价 | 仅本人发布的已完成订单 | 仅本人发布的已完成订单 | 拒绝 |
+| 上传图片 | 允许 | 允许 | 允许 |
+| 运营统计 | 拒绝 | 拒绝 | 允许 |
+
+权限判断不只依赖前端按钮。实验四前端已经按“当前角色 + 订单状态 + 参与关系”在 domain.js 里计算按钮，本实验在后端用同样的三重判断再校验一次；前端限制是体验，后端限制才是安全。
+
+2.4 状态契约与错误码
+
+状态契约沿用实验四：
+
+PENDING 待接单 ──accept（RUNNER 且非发布者）──> ONGOING 进行中
+ONGOING 进行中 ──complete（该订单接单跑腿员）──> COMPLETED 已完成
+PENDING 待接单 ──cancel（仅发布者）──> CANCELLED 已取消
+
+已完成订单只允许追加评价，不改变状态；已取消是终态。指导书示例里“进行中取消（需说明理由）”在本项目未实现，因为实验四前端契约只在待接单阶段提供取消按钮，后端选择与前端保持同一口径，并把该扩展项写入范围边界。
+
+错误口径：未登录 401；角色或参与方不符 403；参数错误 400；订单不存在 404；非法状态跃迁 409 ORDER_STATE_CONFLICT。指导书示例把非法状态写成 400，而实验四前端已经统一按 409 处理，因此后端沿用 409，并在接口文档中明确说明。
+
+2.5 非功能需求
+
+（1）一致性：接单同时更新订单、写接单记录、写通知，必须同事务；并发接单只能成功一人。
+
+（2）安全：JWT 密钥与微信密钥走环境变量；密码、openid 不返回；联系方式按参与方隐藏；上传按魔数校验；错误不暴露堆栈和 SQL；关键接口限流。
+
+（3）可测试：数据库与上传目录可用临时路径，测试不依赖外部数据库；每个测试文件独立环境；接口测试全部走真实 HTTP。
+
+（4）可部署：提供健康检查、启动日志、环境变量模板、生产开关、systemd/Nginx 与微信小程序白名单说明。
+
+（5）可维护：路由层、业务层、数据层分离；类型、状态与表单校验复用实验四领域契约。
+
+2.6 范围边界
+
+不接入真实支付、地图定位、商家端、骑手端和后台审核；不实现真正的微信订阅消息推送，通知采用站内消息；不实现图片私有签名访问、进行中取消、评价修改/删除；没有公网服务器和微信管理员权限，公网 HTTPS、域名备案与微信后台白名单未实际配置，但提供完整步骤。
+
+三、技术选型与开发工具
+
+3.1 技术栈与选型理由
+
+后端采用 Node.js + Express 5 + SQLite（better-sqlite3） + JWT。配套库包括 jsonwebtoken、multer、helmet、cors、express-rate-limit 和 dotenv；测试使用 Node.js 内置 node:test 与 fetch；联调使用实验四 H5 调试版与 playwright-core。
+
+选型理由：
+
+（1）Node.js 与前端同为 JavaScript，实验四的 domain.js、接口路径与字段口径可直接复用，避免两套类型/状态。
+
+（2）Express 轻量、分层直观，适合把重点放在接口、鉴权、事务与数据模型；项目按 routes → services → models 组织，职责清楚。
+
+（3）SQLite 支持事务、外键、CHECK、唯一约束、索引和 WAL，对课程规模足够；better-sqlite3 无需独立数据库服务，一条 npm start 即可演示。指导书允许技术栈自行组合，因此选 Node.js + SQLite，并说明迁移 MySQL 的路径。
+
+（4）JWT 无状态，适合小程序 / H5 / 接口测试多端共用；token 只放用户 ID，角色每次查库，避免切换身份后旧 token 的角色滞后。
+
+（5）未选云开发：本机无微信云环境，且独立服务器更便于讲解 RESTful 与部署；未选 Spring Boot / Django：跨语言会增加联调成本，评分重点不在框架。
+
+实验四的 H5 调试版复制到本仓库 /web/，作为同源联调与截图客户端；它使用同一个 /api、同一份 domain.js，只是登录说明改成了实验五后端。原生小程序无需改代码，只需在 config.js 中替换 API_BASE 和 FILE_BASE。
+
+3.2 开发工具与环境版本
+
+- 操作系统：Microsoft Windows 11 家庭版，版本 10.0.26300。
+- Node.js v24.12.0；npm 11.6.2。
+- SQLite 3.54.1（better-sqlite3 13.2.0，WAL 模式）。
+- Express 5.3.0；jsonwebtoken 9.0.3；multer 2.5.0；helmet 9.0.0；express-rate-limit 8.7.6。
+- Git 2.50.0.windows.2；Python 3.10.6 + Pillow 12.1.1（生成架构图、E-R 图、状态机图和测试证据图）。
+- Chrome 159.0.8154.108；playwright-core 1.66.1。
+- 原始环境记录见 docs/evidence/environment.txt。
+
+3.3 AI 辅助开发与代码审查
+
+本项目使用 DeepSeek 辅助生成工程骨架、测试草案、图表脚本和报告初稿。使用方式不是“生成即提交”，而是先固定接口契约、状态机和权限表，再让 AI 按契约写代码，最后用真实测试结果反过来审查。
+
+审查重点：
+
+（1）认证鉴权：JWT 只放 sub，角色每次查库；普通用户接单、管理员发布、非参与方查看进行中订单等越权路径都单独测试。
+
+（2）事务状态：接单和完成必须包在事务中；检查 WHERE status=?、唯一约束和回滚；用触发器模拟通知失败，验证订单与接单记录一起回滚。
+
+（3）输入上传：校验覆盖外部 URL、他人图片、不存在文件、路径穿越、伪造图片和超大文件；错误响应不拼堆栈。
+
+（4）安全部署：密钥走环境变量，演示登录与自助角色切换有生产开关；.env 不提交；生产缺少强 JWT 密钥拒绝启动。
+
+最终以实际结果为准：27 项 Node 测试、32 项 H5 联调断言全部通过；开发中实际修复了 D01（scope 大小写）和 D02（/web/ 重定向循环），详见 7.3。
+
+四、系统总体设计
+
+4.1 分层架构
+
+系统采用“接入 → 路由 → 业务 → 数据 → SQLite”五层结构，见图 1。
+
+【此处插入图1：后端架构与请求链路】
+
+图 1 后端架构与请求链路
+
+- 接入层：Helmet 安全头、CORS、全局限流、JSON 大小限制、请求 ID 和统一异常出口。
+- 路由层：只接收请求、读取参数、调用业务层并封装响应，不写状态机，也不直接访问数据库。
+- 业务层：认证、订单状态流转、事务、上传、通知和统计；所有业务异常统一抛 AppError。
+- 数据层：模型用参数化 SQL 访问 users、orders、order_images、take_records、reviews、notifications、uploads。
+- 持久化：SQLite 文件 data/runner.db（WAL），上传文件保存在 data/uploads/，种子图片在 seed/media/。
+
+4.2 项目目录结构
+
+实验5-校园跑腿小程序-后端/
+├─ src/         app.js、server.js、config.js
+│  ├─ db/       schema.sql、连接、种子
+│  ├─ domain/   实验四共享契约与演示账号
+│  ├─ routes/   auth / orders / notifications / uploads / admin / health
+│  ├─ services/ 认证、订单、上传、通知、统计
+│  ├─ middleware/ 认证、异常、限流
+│  ├─ models/   用户、订单、接单记录、评价、通知、上传
+│  └─ utils/    JWT、响应、校验、图片魔数、ID
+├─ test/        api.test.js、security.test.js
+├─ scripts/     e2e、图表、测试证据图
+├─ seed/media/  演示图片
+├─ web/         实验四 H5 调试版（同源联调）
+├─ docs/        API、E-R、测试、部署、联调与证据
+├─ 提交材料/     报告、提交正文、截图
+└─ .env.example
+
+4.3 请求链路与统一响应
+
+一次典型请求：wx.request / fetch → Helmet/CORS/限流 → 路由 → 鉴权中间件 → 业务层 → 模型 → SQLite → { code, message, data } → 前端解包。登录接口在鉴权中间件之前；其余接口先解析 Bearer token，再查用户和当前角色。
+
+成功响应统一为 { "code": 0, "message": "ok", "data": ... }；错误为 { "code": "ERROR_CODE", "message": "中文说明" }。所有 API 响应设置 Cache-Control: no-store，并带 X-Request-Id，便于把前后端日志对应起来。
+
+4.4 关键设计决策
+
+（1）角色不写入 JWT。JWT 只放 sub 和 typ，鉴权中间件每次查 users.role。代价是每次请求多一次主键查询，收益是切换身份立刻生效，也避免管理员改角色后 token 与数据库不一致。
+
+（2）复用实验四领域契约。类型标签、状态标签、表单校验和展示字段直接使用 src/domain/contract.js，避免后端另写一套而让前端展示不一致。
+
+（3）接单记录独立成表。订单表上的 runner_id 方便展示，take_records 保存接单和完成时间，并通过 order_id UNIQUE 保证一对一；订单、接单记录和通知在同一事务中写入。
+
+（4）隐私优先。列表永远不返回联系方式；待接单详情允许大厅访客查看，但不返回联系方式；进入进行中/终态后，只有参与方可以查看详情。这样既支持“接单大厅查看需求”，又限制了无关用户查看地址和备注。
+
+（5）状态冲突用 409。与实验四前端和 Mock API 的约定保持一致；指导书示例的 400 口径在文档中显式说明差异，避免前端需要兼容两套状态码。
+
+（6）图片先校验、后入库。外部域名 URL、他人上传文件、路径穿越和伪造图片都被拒绝；数据库只保存站内路径，响应时按当前请求 origin 拼出完整 URL。
+
+五、数据设计
+
+5.1 E-R 图
+
+【此处插入图2：实验五 E-R 图】
+
+图 2 实验五 E-R 图
+
+系统共有 7 张表：users、orders、order_images、take_records、reviews、notifications、uploads。主键用字符串 ID（如 o_...、u_...），金额以“分”保存，时间统一为 ISO 8601 字符串。
+
+5.2 关系、约束与索引
+
+| 关系 | 基数 | 约束 |
+| --- | --- | --- |
+| users — orders（publisher_id） | 1:N | 非空外键；订单必须有发布者 |
+| users — orders（runner_id） | 1:N（可空） | 可空外键；CHECK 禁止接自己的单 |
+| orders — order_images | 1:N | 联合主键 (order_id, position)，position 0~2 |
+| orders — take_records | 1:1 | take_records.order_id UNIQUE |
+| orders — reviews | 1:N | UNIQUE(order_id, reviewer_id) 保证发布者每单只评一次 |
+| orders — notifications | 1:N | 订单删除时级联清理 |
+| users — notifications / uploads / reviews / take_records | 1:N | 用户删除受限，避免历史记录失去责任人 |
+| uploads — order_images（path） | 应用层弱关联 | /media/ 种子图片没有 uploads 记录，因此由业务层统一解析与校验 |
+
+订单表还用 CHECK 约束状态与时间戳、runner 的一致性：PENDING 时 runner、accepted_at 等必须为空；ONGOING 必须有 runner 和 accepted_at；COMPLETED 还必须有 completed_at；CANCELLED 只能有 cancelled_at。这样即使业务代码漏校验，数据库也不会接受非法状态组合。
+
+索引围绕高频查询建立：orders(status, created_at)、orders(publisher_id, created_at)、orders(runner_id, created_at)、notifications(user_id, created_at)、notifications(user_id, is_read)、uploads(owner_id, created_at) 等。索引并非越多越好，只为“状态筛选 + 时间排序”“我发布的 / 我接的”“未读消息”这些真实查询服务。
+
+5.3 建表语句摘录
+
+CREATE TABLE orders (
+  id TEXT PRIMARY KEY,
+  order_no TEXT NOT NULL UNIQUE,
+  type TEXT NOT NULL CHECK (type IN ('PARCEL','BUY','DELIVER','OTHER')),
+  reward_cents INTEGER NOT NULL CHECK (reward_cents BETWEEN 50 AND 20000),
+  status TEXT NOT NULL DEFAULT 'PENDING'
+    CHECK (status IN ('PENDING','ONGOING','COMPLETED','CANCELLED')),
+  publisher_id TEXT NOT NULL REFERENCES users(id),
+  runner_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL, accepted_at TEXT, completed_at TEXT, cancelled_at TEXT,
+  CHECK (runner_id IS NULL OR runner_id <> publisher_id),
+  CHECK (
+    (status='PENDING' AND runner_id IS NULL AND accepted_at IS NULL AND completed_at IS NULL AND cancelled_at IS NULL)
+    OR (status='ONGOING' AND runner_id IS NOT NULL AND accepted_at IS NOT NULL AND completed_at IS NULL AND cancelled_at IS NULL)
+    OR (status='COMPLETED' AND runner_id IS NOT NULL AND accepted_at IS NOT NULL AND completed_at IS NOT NULL AND cancelled_at IS NULL)
+    OR (status='CANCELLED' AND runner_id IS NULL AND accepted_at IS NULL AND completed_at IS NULL AND cancelled_at IS NOT NULL)
+  )
+);
+
+CREATE TABLE take_records (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+  taker_id TEXT NOT NULL REFERENCES users(id),
+  taken_at TEXT NOT NULL, finished_at TEXT
+);
+
+CREATE TABLE reviews (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  reviewer_id TEXT NOT NULL REFERENCES users(id),
+  score INTEGER NOT NULL CHECK (score BETWEEN 1 AND 5),
+  comment TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  UNIQUE (order_id, reviewer_id)
+);
+
+完整结构在 src/db/schema.sql。金额用分、状态与时间戳用 CHECK 兜底、接单记录用唯一外键做一对一，是本实验相比 Mock API 最主要的数据库层提升。
+
+5.4 数据设计取舍
+
+order_images 独立成表，便于按图片追溯和保持 SQL 可查询，同时限制最多 3 张；orders.title 在发布时生成并保存快照，列表查询不需要重复拼类型和地点；contact 留在订单表上，通过序列化层控制是否返回，而不是复制多份。后续迁移 MySQL 时，主要调整时间字段类型、字符集和 CHECK 的版本兼容性，关系模式与索引基本可以保留。
+
+六、核心实现
+
+6.1 接口清单
+
+| 方法 | 路径 | 权限 | 作用 |
+| --- | --- | --- | --- |
+| GET | /api/health | 公开 | 服务、数据库与契约 |
+| POST | /api/auth/login | 公开 | code 换 JWT |
+| GET | /api/auth/me | 登录 | 当前用户与汇总 |
+| PATCH | /api/auth/role | 登录 | 切换 USER/RUNNER |
+| GET | /api/orders | 登录 | 范围列表、状态、搜索、分页 |
+| POST | /api/orders | USER/RUNNER | 发布订单 |
+| GET | /api/orders/:id | 登录 / 参与方 | 详情与联系方式可见性 |
+| POST | /api/orders/:id/accept | RUNNER 且非发布者 | 接单 |
+| POST | /api/orders/:id/complete | 接单跑腿员 | 完成 |
+| POST | /api/orders/:id/cancel | 发布者 | 取消待接单订单 |
+| POST | /api/orders/:id/review | 发布者 | 评价 |
+| GET | /api/notifications | 登录 | 本人消息 |
+| POST | /api/notifications/read | 登录 | 全部已读 |
+| POST | /api/uploads | 登录 | 上传图片 |
+| GET | /api/admin/stats | ADMIN | 运营统计 |
+
+路径与实验四接口文档保持一致；接口说明里的 take / done 示例在实验四前端已采用 accept / complete，后端按后者实现。
+
+6.2 认证与鉴权
+
+认证流程：登录成功后签发 JWT，中间件解析 Bearer token、验证签名/过期时间/发行者/受众，再用 sub 查用户。角色从数据库读取，不信任 token 中的任何角色声明。用户对象的 openid 永不出现在接口响应中。
+
+// src/services/auth.service.js（摘要）
+const payload = verifyAccessToken(token, config);
+if (!payload || payload.typ !== 'access') throw unauthorized('登录已过期，请重新登录');
+const user = models.users.findById(payload.sub);
+if (!user) throw unauthorized('登录已过期，请重新登录');
+return user; // role 来自数据库
+
+签发时 payload 只有 { sub: user.id, typ: 'access' }，使用 HS256，并在签发和验证时固定 issuer、audience 与过期时间。
+
+鉴权则按角色和对象关系分层：requireRole('ADMIN') 控制统计；接单校验 RUNNER、非发布者、PENDING；完成校验 RUNNER 且是该订单的接单者；取消和评价校验发布者；详情在进入非待接单状态后限制为参与方。PATCH /api/auth/role 只允许 USER/RUNNER，禁止 ADMIN，演示之外可通过 ALLOW_SELF_ROLE_SWITCH=false 关闭。
+
+6.3 订单状态机、事务与并发
+
+【此处插入图3：订单状态机与权限边界】
+
+图 3 订单状态机与权限边界
+
+接单是最关键的事务：更新订单、插入接单记录、写通知必须一起成功或一起回滚。实现上使用 BEGIN IMMEDIATE，并在更新订单时再次加 WHERE status='PENDING' 条件，即使两个请求同时到达，也只有一个能更新成功；数据库的 take_records.order_id UNIQUE 再做第二道保护。
+
+// src/services/order.service.js（摘要）
+const transaction = db.transaction(() => {
+  const order = requireOrder(orderId);
+  if (user.role !== 'RUNNER') throw forbidden('FORBIDDEN_ROLE', '只有跑腿员可以接单，请先切换身份');
+  if (order.publisherId === user.id) throw forbidden('OWN_ORDER', '不能接自己发布的订单');
+  if (order.status !== 'PENDING') throw conflict('ORDER_STATE_CONFLICT', '订单已被接单或已取消，请刷新');
+
+  const changed = models.orders.markOngoing(order.id, user.id, now);
+  if (changed !== 1) throw conflict('ORDER_STATE_CONFLICT', '订单已被其他人接走，请刷新');
+
+  models.takeRecords.create({ id, orderId: order.id, takerId: user.id, takenAt: now, finishedAt: null });
+  models.notifications.create({ /* 给发布者的 ORDER_ACCEPTED 通知 */ });
+});
+transaction.immediate();
+
+完成事务类似：校验接单者与 ONGOING，更新订单的 completed_at，回填 take_records.finished_at，写 ORDER_COMPLETED 通知；接单记录没有更新到一行时直接抛错回滚。取消和评价也在事务中完成，评价只追加 reviews 并写 ORDER_REVIEWED 通知，不改变 COMPLETED 状态。
+
+6.4 图片上传与通知
+
+上传接口使用 multer 的 memoryStorage，先在内存中读取文件，再通过文件头魔数识别真实格式（PNG 的 8 字节签名、JPEG 的 FF D8 FF、GIF、RIFF/WEBP），不信任扩展名和 Content-Type。文件名由时间戳、随机串和服务端生成的扩展名组成，写入 data/uploads/，并记录 uploads 归属表。发布订单时再次解析图片地址，只接受本站 /uploads/、/media/ 或同源 URL，校验文件存在且 /uploads/ 图片属于当前用户。
+
+通知不引入消息队列，直接在业务事务中写 notifications 表，保证“订单成功才通知、订单失败不留通知”。消息列表按用户过滤、按时间倒序分页，进入消息中心时前端调用全部已读，未读数与汇总接口共用同一份数据库数据。
+
+6.5 统一异常与安全加固
+
+统一异常出口把业务异常映射成 { code, message }；JSON 解析失败、请求体过大、上传字段错误映射成稳定错误码；未知异常只返回 INTERNAL_ERROR，堆栈和 SQL 只写服务端日志。限流分全局、登录、上传三层；Helmet 设置 CSP、nosniff 等安全头；关闭 X-Powered-By；所有 SQL 使用参数绑定，搜索也不拼接 LIKE 通配符。
+
+6.6 实现难点
+
+（1）身份切换与 token 一致性：最初容易把角色塞进 JWT，但 H5 在个人中心切换身份后旧 token 仍可用。改为每次查库后，切换立即生效，也方便后续禁用账号。对应的 T10 测试专门验证旧 token 的新角色权限。
+
+（2）并发与事务边界：接单不是“先查再改”就够，必须在写事务里完成状态检查和写入，并用唯一约束保证接单记录不会重复。T20 并发测试要求两个同时到达的接单请求恰好一个成功；T23 故障注入要求通知失败时订单仍保持 PENDING。
+
+（3）隐私与大厅访问的平衡：实验四需要在接单大厅打开待接单详情，又不能把进行中订单的地址和备注暴露给无关用户。最终采用“待接单可见、进入流程后仅参与方可见”的策略，并用 T11 验证非参与方会收到 403。
+
+（4）上传安全：只校验扩展名或 Content-Type 不够。实际用伪造 PNG、5MB+1 文件、路径穿越、外部图片 URL 和他人上传图片五类用例验证；其中“验证图片归属”是 Mock API 没有的能力。
+
+七、测试与验证
+
+7.1 测试环境与命令
+
+测试在 Windows 11 + Node.js 24.12.0 上运行。npm test 启动真实 Express 服务，每个测试文件使用独立临时 SQLite 和上传目录，通过 fetch 发 HTTP 请求。npm run e2e 再用真实后端 + 实验四 H5 调试版走联调链路。
+
+npm install
+npm test              # 27 项接口与安全用例，全部通过
+npm run e2e           # 32 项 H5 联调断言，全部通过
+npm run diagrams      # 生成图 1~图 3
+npm run test-evidence # 由真实测试输出生成图 4
+
+测试输出与联调日志保存于 docs/evidence/。图 4 是根据 docs/evidence/api-tests.txt 的真实输出渲染的证据图。
+
+7.2 接口测试用例与结果
+
+【此处插入图4：接口自动化测试结果】
+
+图 4 接口自动化测试结果（27 项全部通过）
+
+| 编号 | 测试场景 | 预期 | 结果 |
+| --- | --- | --- | --- |
+| T01 | 健康检查 | 200，status/db/契约正确 | 通过 |
+| T02 | 登录与 JWT | 200，token 只含 sub，无角色声明 | 通过 |
+| T03 | 未登录 / 篡改 token / 不存在接口 | 401 / 401 / 404 | 通过 |
+| T04 | 种子数据、列表范围、联系方式脱敏 | 只能看范围，contact 隐藏 | 通过 |
+| T05 | 图片上传 | 伪图片 400，真图片 200 可访问 | 通过 |
+| T06 | 发布订单 | 201，初始 PENDING，图片/联系方式正确 | 通过 |
+| T07 | 发布参数校验 | 缺字段、负金额、超 3 张、外链、他人图片均 400 | 通过 |
+| T08 | 分页、搜索、SQL 注入式查询 | 分页正确，注入式查询 0 条，非法参数 400 | 通过 |
+| T09 | 普通用户接单 / 接自己的单 | 403 FORBIDDEN_ROLE / OWN_ORDER | 通过 |
+| T10 | 切换 RUNNER 后旧 token 生效 | 旧 token 按新角色可用，不可提权 ADMIN | 通过 |
+| T11 | 接单成功与事务 | 200，take_records 一行，通知一行 | 通过 |
+| T12 | 重复接单 | 409，接单记录仍为一条 | 通过 |
+| T13 | 完成权限与完成事务 | 非接单者 403；接单者完成 200 | 通过 |
+| T14 | 非法状态跃迁 | 已完成再接/再完成/再取消均 409 | 通过 |
+| T15 | 取消权限与状态 | 非发布者 403；仅 PENDING 可取消 | 通过 |
+| T16 | 管理统计 | 普通用户 403，管理员 200 | 通过 |
+| T17 | 评价边界 | 跑腿员/非参与方 403，评分越界 400 | 通过 |
+| T18 | 评价成功 | 200，评价追加、状态不变、通知跑腿员 | 通过 |
+| T19 | 消息通知 | 仅本人可见，未读数正确，重复已读 0 | 通过 |
+| T20 | 并发接单 | 恰好 200/409 各一个，take_records 一行 | 通过 |
+| T21 | 错误统一与安全头 | 非法 JSON 400，CSP/nosniff/无堆栈 | 通过 |
+| T22 | 上传安全 | 5MB+1 返回 413，路径穿越 404 | 通过 |
+| T23 | 通知失败时事务回滚 | 500 只返通用文案，订单仍 PENDING | 通过 |
+| T24 | 重启后数据持久化 | 关闭重开仍能查到订单 | 通过 |
+| T25 | 登录限流 | 阈值内 200，超过 429 | 通过 |
+| T26 | 关闭自选角色 | 切换身份 403 ROLE_SWITCH_DISABLED | 通过 |
+| T27 | H5 入口与静态资源 | /web/ 200、domain.js、种子图片 200 | 通过 |
+
+指导书示例 T01~T08 对应的覆盖是：发布成功 → T06；缺必填 / 负酬劳 → T07；已完成再接单 → T14；未登录列表 → T03；普通用户统计 → T16；取消他人订单 → T15；超大文件 → T22。完整用例表见 docs/TESTING.md。
+
+7.3 安全、并发与缺陷验证
+
+安全测试覆盖四类场景：正常路径（T06、T11、T13、T18）、参数异常（T05、T07、T17、T22）、状态非法（T12~T15、T18）和越权访问（T03、T09、T11、T15、T16、T17）。此外 T20 用两个跑腿员并发接同一单，T23 用 SQLite 触发器强制让通知插入失败，验证订单更新和接单记录插入一起回滚；T24 关闭服务重启用同一数据库验证持久化；T25 验证限流；T26 验证生产化开关。
+
+缺陷案例 D01：订单列表首次联调返回 400。 现象：调用 GET /api/orders?scope=published 返回 VALIDATION_ERROR，提示 scope 只能是 published、accepted 或 hall。定位：列表参数校验复用了统一大写枚举函数，published 被转成 PUBLISHED 后无法通过小写白名单；实验四 Mock API 正常，说明是后端与前端契约不一致。修复：scope 单独按小写白名单校验，只对 status 使用大写枚举。回归：T04 覆盖三种 scope，T08 覆盖非法 scope、分页、搜索与注入式查询，全部通过。
+
+联调问题 D02：/web/ 无限重定向。 现象：浏览器访问 H5 联调页时持续在 /web 与 /web/ 间跳转，fetch 报 redirect count exceeded。定位：Express 默认非严格路由，app.get('/web') 也匹配 /web/，显式重定向路由把 /web/ 又重定向回自身。修复：删除显式路由，交给 express.static 完成目录补斜杠跳转。回归：T27 验证 /web 只 301 一次、/web/ 200；E2E 的 32 项断言全部通过。两例的完整记录见 docs/evidence/defect-case.md。
+
+7.4 前后端联调记录
+
+后端直接托管实验四 H5 调试版，页面同源调用真实 API。联调脚本创建两个会话：林小雨（发布者）和切换到跑腿员的陈夏新（接单者）。H5 默认自动登录陈夏新；为了让林小雨作为发布者，脚本先用真实 POST /api/auth/login 拿 token，再写入该浏览器会话的存储——token 的格式和使用方式与小程序一致，不是绕过认证。
+
+联调链路：陈夏新首页 → 林小雨发布带图片需求 → 陈夏新切换为跑腿员 → 接单大厅看到需求 → 接单并看到联系方式 → 标记完成 → 林小雨刷新详情并评价 4 星 → 接收接单、完成通知 → 陈夏新收到评价通知。
+
+【此处插入图5：联调首页：陈夏新以普通用户登录】
+
+图 5 联调首页：陈夏新以普通用户登录，首页数据来自真实后端
+
+【此处插入图6：联调发布需求：林小雨填写并上传图片】
+
+图 6 联调发布需求：林小雨填写表单并上传一张图片
+
+【此处插入图7：联调发布成功：新订单详情为待接单】
+
+图 7 发布成功后的需求详情，状态为待接单，图片地址来自真实上传接口
+
+【此处插入图8：联调身份切换：陈夏新切换为跑腿员】
+
+图 8 在个人中心切换为跑腿员；旧 token 仍有效，但角色按数据库最新值计算
+
+【此处插入图9：联调接单大厅：出现林小雨的新订单】
+
+图 9 接单大厅展示他人待接单，林小雨的新订单出现在列表中
+
+【此处插入图10：联调接单成功：订单变为进行中】
+
+图 10 接单成功，订单进入进行中，接单跑腿员此时看到联系方式
+
+【此处插入图11：联调标记完成：订单变为已完成】
+
+图 11 接单跑腿员标记完成，订单进入已完成，评价入口留给发布者
+
+【此处插入图12：联调发布者评价：4 星评价写入订单】
+
+图 12 林小雨刷新详情后给跑腿员 4 星评价，评价写入订单评价区
+
+【此处插入图13：联调消息通知：接单与完成提醒】
+
+图 13 林小雨的消息中心收到接单与完成提醒，进入后自动标为已读
+
+联调结果：32 项断言全部通过，0 控制台错误、0 页面异常、0 失败请求；最终订单状态为 COMPLETED，有 1 条评价，跑腿员收到 ORDER_REVIEWED 通知。证据为 docs/evidence/e2e-integration.txt 和 e2e-integration.json。本次未重复微信真机扫码，原因和复测步骤写在第八节与 docs/FRONTEND-INTEGRATION.md。
+
+7.5 测试结论
+
+自动化测试证明：接口响应、错误码、权限边界、状态机、事务原子性、并发唯一性、持久化和上传安全符合预期；H5 联调证明真实后端可以支撑实验四前端的完整业务路径。测试不足的地方是真实微信登录和公网 HTTPS 环境尚未实测，这两项依赖外部账号与域名。
+
+八、部署与运行
+
+8.1 本地运行
+
+环境要求 Node.js 20+；本项目在 Node.js 24.12.0 上验证。步骤如下：
+
+npm install
+Copy-Item .env.example .env    # 建议配置 JWT_SECRET；不配置也能以演示模式启动
+npm start
+
+启动后访问 http://127.0.0.1:3000/web/，健康检查为 GET /api/health。首次启动自动创建 data/runner.db 并写入演示数据；停止后删除 data/runner.db* 和 data/uploads/ 即可重置。真实 npm start 的验证结果记录在 docs/evidence/runtime-start.json：健康检查 200、数据库 connected、演示登录成功、普通用户访问统计 403、H5 200。
+
+8.2 生产部署方案
+
+生产环境至少需要设置：NODE_ENV=production、强随机 JWT_SECRET、DEMO_LOGIN=false、ALLOW_SELF_ROLE_SWITCH=false、SEED_DEMO_DATA=false、WX_APPID/WX_SECRET、TRUST_PROXY=1、RATE_LIMIT=true。Node 监听 127.0.0.1:3000，由 Nginx 终止 TLS 并反向代理；client_max_body_size 调到 6MB 以容纳 5MB 图片和 multipart 开销；上传目录和数据库目录使用持久磁盘并定期备份。
+
+微信侧需要在公众平台配置 request、uploadFile 合法域名，域名必须 HTTPS 且完成 ICP 备案；然后把小程序 miniprogram/config.js 的 API_BASE、FILE_BASE 改为公网地址。具体 systemd、Nginx、证书、备份和上线检查清单见 docs/DEPLOY.md。
+
+8.3 实际完成情况与边界
+
+已完成：本地启动与健康检查、SQLite 持久化、27 项自动化测试、32 项 H5 联调断言、真实后端与 H5 的完整链路、部署文档与配置样例。未完成：公网域名与 HTTPS、微信服务器域名白名单、真实微信登录实测——本机没有云服务器、备案域名和微信管理员凭据，不能声称这些已经上线。视频/演示环境可把后端和 H5 一起在本机运行，无需额外修改。
+
+九、思考题
+
+思考题 1：凭证被泄露后，从哪三个方面降低被冒用的风险？
+
+结论：从“缩短凭证生命周期”“保护传输与存储”“增加服务端检测与撤销能力”三个方面降低风险。
+
+（1）生命周期：把 JWT 有效期压到满足业务的最短时间（本项目默认 2 小时），配合短期 access token、刷新令牌轮换或重新登录；对高风险操作要求重新认证，泄露后的时间窗口越小，接单造成的损失越小。
+
+（2）传输与存储：全链路 HTTPS/TLS，禁止在 URL、日志、错误信息中携带或输出 token；小程序端只把 token 存在本地受控存储，不写进页面参数；后端密钥不入库、不入仓库，限制 token 的受众和发行者。
+
+（3）服务端控制：角色每次查库，不信任旧 token 的角色声明；按 IP/用户限流、监测异常接单频率；预留 token 版本号或 jti 黑名单，支持强制失效；发现异常时及时撤销并通知用户重新登录。当前项目已经做了短有效期、角色查库、限流和统一 401，token 黑名单属于后续增强。
+
+思考题 2：如何审查 AI 生成的订单接口的状态流转、越权校验与事务处理？哪些必须人工验证？
+
+结论：用契约、测试和真实数据库行为审查，不以外观或“像对的”为准。
+
+（1）状态流转：把合法路径、非法前驱、重复动作写成表驱动用例；检查代码是否在每次变更前校验当前状态，数据库是否有 CHECK/唯一约束兜底；特别测完成后再接单、取消后接单、并发接单等路径。
+
+（2）越权校验：按“角色 + 参与关系 + 当前状态”列出矩阵；检查接口是否真的查询当前用户和订单归属，而不是只信前端传来的 ID 或 token 中的角色；覆盖未登录、普通用户接单、接自己的单、取消他人单、非参与方看详情等场景。AI 生成的代码尤其要防止“鉴权写在注释里”或只在某个分支校验。
+
+（3）事务处理：确认多表写入是否共用一个事务，失败是否回滚；检查更新语句是否带前置状态条件，是否有唯一约束防止重复接单；用故障注入、并发请求和重启后查询验证。只读代码很难发现“通知在事务外”这类问题，必须运行数据库级测试。
+
+必须人工验证的：业务状态是否完整（例如是否允许进行中取消、评价能否修改、管理员权限边界）、真实微信登录 openid 与用户绑定、生成 token 的密钥管理与线上配置、支付/隐私等高风险业务规则、数据库迁移与备份、性能与生产并发、以及安全测试中的越权尝试。自动化测试能防止回归，但不能替代对业务语义和服务端权限边界的判断。
+
+十、实验总结与心得
+
+本次把实验四的 Mock 契约升级成了真实后端：Node.js + Express + SQLite 分层实现，完成 JWT 登录、角色鉴权、订单状态机、接单事务、评价、上传、通知、统计、测试与 H5 联调。开发中最深的三点体会是：角色不能只信 token，必须每次回到数据库；接单必须用事务和唯一约束兜住并发；上传和错误信息都要按攻击者视角再检查一遍。通过 27 项测试、32 项联调断言和故障注入，逐步把“看起来正确”变成“有证据的正确”。后续可以补真实微信登录、公网 HTTPS、token 撤销和进行中取消等业务扩展。

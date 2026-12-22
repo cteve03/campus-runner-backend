@@ -1,0 +1,32 @@
+{
+  "name": "chengfeng-campus-runner-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "实验五 · 校园跑腿小程序（后端）：Express + SQLite + JWT 的真实后端，与实验四前端共用订单契约。",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test --test-reporter=spec test/api.test.js test/security.test.js",
+    "e2e": "node scripts/e2e-integration.mjs",
+    "diagrams": "python scripts/make_diagrams.py",
+    "test-evidence": "python scripts/render_test_evidence.py",
+    "report": "node scripts/build_report_text.mjs"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.5.0"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}

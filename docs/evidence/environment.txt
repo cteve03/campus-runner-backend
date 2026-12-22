@@ -1,0 +1,26 @@
+实验五后端 · 运行环境记录
+采集时间：2026-12-23 00:55:46 (Asia/Shanghai)
+操作系统：Microsoft Windows 11 家庭版 10.0.26300
+Node.js：v24.12.0
+npm：11.6.2
+Git：git version 2.50.0.windows.2
+Python：Python 3.10.6
+Chrome：159.0.8154.108
+SQLite（better-sqlite3 内置）：3.54.1
+浏览器自动化：playwright-core 1.66.1
+
+npm 顶层依赖：
+chengfeng-campus-runner-backend@1.0.0 C:\Users\Cteve\Desktop\电脑维护\apk\实验5-校园跑腿小程序-后端
++-- better-sqlite3@13.2.0
++-- cors@2.8.6
++-- dotenv@18.0.10
++-- express-rate-limit@8.7.6
++-- express@5.3.0
++-- helmet@9.0.0
++-- jsonwebtoken@9.0.3
++-- multer@2.5.0
+`-- playwright-core@1.66.1
+
+测试入口：npm test（Node 内置 test runner，2 个文件、27 项用例）
+联调入口：npm run e2e（真实后端 + 实验四 H5 调试版，32 项断言）
+数据存储：SQLite 文件 data/runner.db（WAL）；上传文件 data/uploads/；演示图片 seed/media/
