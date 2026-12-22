@@ -471,13 +471,21 @@ npm start
 
 8.2 生产部署方案
 
-生产环境至少需要设置：NODE_ENV=production、强随机 JWT_SECRET、DEMO_LOGIN=false、ALLOW_SELF_ROLE_SWITCH=false、SEED_DEMO_DATA=false、WX_APPID/WX_SECRET、TRUST_PROXY=1、RATE_LIMIT=true。Node 监听 127.0.0.1:3000，由 Nginx 终止 TLS 并反向代理；client_max_body_size 调到 6MB 以容纳 5MB 图片和 multipart 开销；上传目录和数据库目录使用持久磁盘并定期备份。
+生产环境至少需要设置：NODE_ENV=production、强随机 JWT_SECRET、DEMO_LOGIN=false、ALLOW_SELF_ROLE_SWITCH=false、SEED_DEMO_DATA=false、TRUST_PROXY=1、RATE_LIMIT=true。Node 监听 127.0.0.1:3000，由反向代理终止 TLS；上传目录和数据库目录使用持久磁盘并定期备份。具体 systemd、Nginx、证书、备份和上线检查清单见 docs/DEPLOY.md。
 
-微信侧需要在公众平台配置 request、uploadFile 合法域名，域名必须 HTTPS 且完成 ICP 备案；然后把小程序 miniprogram/config.js 的 API_BASE、FILE_BASE 改为公网地址。具体 systemd、Nginx、证书、备份和上线检查清单见 docs/DEPLOY.md。
+8.3 公网部署与验证
 
-8.3 实际完成情况与边界
+已通过樱花内网穿透把本地 3000 端口发布到公网：https://api.u2550898.nyat.app:37974 。采用 TCP 隧道 + 自动 HTTPS（免费子域 api.u2550898.nyat.app，证书 CN=*.u2550898.nyat.app，有效期至 2027-03-22）。
 
-已完成：本地启动与健康检查、SQLite 持久化、27 项自动化测试、32 项 H5 联调断言、真实后端与 H5 的完整链路、部署文档与配置样例。未完成：公网域名与 HTTPS、微信服务器域名白名单、真实微信登录实测——本机没有云服务器、备案域名和微信管理员凭据，不能声称这些已经上线。视频/演示环境可把后端和 H5 一起在本机运行，无需额外修改。
+实测结果：健康检查 https://api.u2550898.nyat.app:37974/api/health 返回 HTTP 200，data.status=ok、data.db=connected、version=1.0.0；H5 联调页 https://api.u2550898.nyat.app:37974/web/ 返回 200；已设置 TRUST_PROXY=1，上传图片返回的 URL 为 https，页面无混合内容。
+
+后台运行情况见 8.4 节。本机已开启隧道自动启动，Node 后端为后台进程，电脑重启后需重新 npm start；若恢复原来的 classhub 演示隧道端口，本地址会失效。
+
+8.4 实际完成情况与边界
+
+已完成：本地启动与健康检查、SQLite 持久化、27 项自动化测试、32 项 H5 联调断言、真实后端与 H5 的完整链路、公网 HTTPS 访问与健康检查、部署文档与配置样例。
+
+未完成：微信公众平台 request/uploadFile 合法域名白名单、真实微信登录实测——需要微信管理员权限和已备案域名，当前无法配置；正式上线前需把 miniprogram/config.js 的 API_BASE、FILE_BASE 改为公网地址并完成白名单配置。
 
 九、思考题
 

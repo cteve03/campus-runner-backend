@@ -1,0 +1,18 @@
+实验5 校园跑腿后端 · 樱花隧道公网部署记录
+
+公网地址（HTTPS）：https://api.u2550898.nyat.app:37974
+H5 联调页：https://api.u2550898.nyat.app:37974/web/
+健康检查：https://api.u2550898.nyat.app:37974/api/health
+检查结果：HTTP 200，data.status=ok，data.db=connected，version=1.0.0
+证书：SakuraFrp 自动 HTTPS，CN=*.u2550898.nyat.app，有效期 2026-12-22 至 2027-03-22
+隧道：ID 30094172，名称 classhub_demo，节点 52（浙江电信PLUS5，国内节点），类型 TCP + 自动 HTTPS
+免费子域：api.u2550898.nyat.app（CNAME 绑定到隧道 30094172）
+后端进程：node.exe PID 108784，监听 127.0.0.1:3000，数据目录为项目 data/runner.db
+后端启动目录：C:\Users\Cteve\Desktop\电脑维护\apk\实验5-校园跑腿小程序-后端
+说明：
+1. 账号已有两条隧道，数量达到上限；因此复用原先离线的 classhub_demo，将其本地端口从 8000 改为 3000，并打开自动 HTTPS。
+2. HTTP(S) 隧道类型需要已备案的自有域名；当前账号没有这类域名，所以采用“国内节点 TCP 隧道 + 自动 HTTPS”，公网仍是受信任证书的 HTTPS，但地址带端口 37974。
+3. classhub_demo 原配置（127.0.0.1:8000、说明“班级簿在线演示”、无自动 HTTPS）已备份为 classhub_demo-原配置备份.json。若以后要恢复班级簿演示，需要把它改回 8000；恢复后本实验5公网地址将不可用。
+4. 当前隧道已勾选开机自动启动；后端 Node 进程是本机后台进程，若电脑重启需重新执行 npm start。
+5. 已设置 TRUST_PROXY=1，使 HTTPS 下接口返回的图片地址为 https，避免 H5 混合内容；该配置与 JWT_SECRET 保存在项目 .env 中（不在压缩包和 Git 中）。
+6. 小程序后台的 request/uploadFile 合法域名仍待有微信管理员权限后配置。
